@@ -47,3 +47,9 @@ trainer on. One-minute windows in the match: 78.2 and 82.5 fps, then 81.1 over t
 24 and 25 a window. No `match_settings` marker, as expected. For comparison, scripted menu matches with the replay
 thread off before the fix ran 45-50 fps with 936-1069 frames over 25 ms a minute. Not the same inputs, matchup or
 settings, so the size of the gain is rough. The replay thread on has not been tried since the fix.
+
+## Replay thread on, after the fix (2026-11-28, scripted menu matches, one each)
+
+Teams 4 at 25, FSR 3.1 Native AA, PS5 textures on, limit 240, 165 Hz, scripted pitching, the 11:29 build (also holding
+the two replay queue fixes of the same day). Match span 120.5 and 140.3 fps; frames over 25 ms 0.0 and 0.1 %. The same
+script before the fix with the replay thread on gave 35.8-45 fps in this and a similar matchup.
