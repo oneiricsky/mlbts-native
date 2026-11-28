@@ -326,7 +326,7 @@ static const char *const kMenuKeys[] = {
     "RENDER_SCALE", "UPSCALER", "SHARPNESS", "DLSS", "DLSS_PRESET", "FSR", "FSR_VERSION", "FSR_SHARPNESS", "AA", "AA_STRENGTH", "ANISO", "COLOR_PRESET", "COLOR_BRIGHTNESS", "COLOR_CONTRAST", "COLOR_SATURATION",
     "COLOR_GAMMA", "FULLSCREEN", "WINDOW_SIZE", "VK_PRESENT", "FPS_LIMIT", "ASPECT", "GPU_INDEX", "PERF_OVERLAY", "FRAME_QUEUE",
     "ASSUME_FOCUS", "KEEP_TUTORIALS", "RTTS_AUTOSAVE", "HIDE_OFFLINE_BANNER", "NO_NETWORK_ERROR", "WALKUP_LIGHT", "WALKUP_LEADERS", "MSDF_SKIP", "HD_TEXTURES", "VOLUME", "PAD_MAP", "PROMPTS", "RUMBLE", "RUMBLE_STRENGTH", "STICK_DEADZONE", "LSTICK_DEADZONE",
-    "RSTICK_DEADZONE", "ASYNC_PREEMPT", "REPLAY_ASYNC", "PIPE_WAIT", "PIPE_SKIP", "LIB_PREBUILD",
+    "RSTICK_DEADZONE", "ASYNC_PREEMPT", "REPLAY_ASYNC", "WRITE_TEXELS_QUEUE", "PIPE_WAIT", "PIPE_SKIP", "LIB_PREBUILD",
     "LIB_PREBUILD_THREADS", "PIPE_PREBUILD", "PREWARM_XLATE", "GPL", "ASTC", "MEMORY", "TEX_ALIAS",
     "TEX_VRAM_PRESSURE", "ASTC_BC", "LOD_GUARD", "FIX_C0", "FIX_ZERO", "BIND_SKIP", "SHADER_MEMO", "PIPE_MEMO",
     "TEX_MEMO", "DESC_TEMPLATE", "PUSH_SKIP", "SPLIT_DRAWS", "VK_VALIDATION", "VK_DYN_VERTEX", "VK_DYN_A2C",
@@ -957,6 +957,10 @@ static void tab_advanced(float scale) {
     opt_toggle("REPLAY_ASYNC", "GPU frame prep on its own thread",
                "Prepares frames for the GPU on a separate thread instead of the game's main thread. Off, busy at-bat "
                "scenes ran at 45-55 fps; on, 60. Adds up to one frame of latency.");
+    // fastball: texel_queue.h
+    opt_toggle("WRITE_TEXELS_QUEUE", "Queue small texture writes",
+               "The pitch meter's texture updates wait their turn on the GPU frame prep thread instead of stopping the "
+               "game until it is done. Does nothing with that thread off.");
 
     opt_group("Shaders and pipelines");
     static const char *const wait[] = {"Default", "Old (draw)"};

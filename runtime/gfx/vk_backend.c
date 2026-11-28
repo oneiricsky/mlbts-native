@@ -26,6 +26,8 @@
 #include "gfx.h"
 #include "host.h"
 #include "nvn_api.h"
+#include "nvn_tex.h"
+#include "texel_queue.h"
 #include "vk.h"
 #include "vk_exec.h"
 #include "platform/platform.h"
@@ -175,19 +177,23 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
 }
 
 // ---- Asynchronous replay
-enum { RI_SUBMIT, RI_PRESENT, RI_RELEASE };
+enum { RI_SUBMIT, RI_PRESENT, RI_RELEASE, RI_WRITE };
+// fastball: RI_WRITE (texel_queue.h): the item owns copies of everything the call read.
+typedef struct { tex_t t; view_t v; int has_v; NVNcopyRegion r; uint64_t row, img; uint8_t *src; } TexelWrite;
 typedef struct {
     int kind, n, has_crop, crop[4];
     uint64_t value, submit_no, at, queued;
     uint64_t *h;
     const tex_t *tex;   // RI_RELEASE: a copy the item owns (the game may reuse the object's memory)
+    TexelWrite *write;
 } ReplayItem;
 #define RQ_CAP 1024   // a frame queues 1 submit and 1 present, and up to a few hundred releases
 enum { DR_POOL_FINI, DR_MAP_VIRTUAL, DR_TEX_RELEASE, DR_PROG_RELEASE, DR_FINISH, DR_READ_TEXELS, DR_WRITE_TEXELS,
-       DR_GUEST_READ, DR_FRAME, DR_FULL, DR_CHECK, DR_N };
+       DR_GUEST_READ, DR_FRAME, DR_FULL, DR_CHECK, DR_WRITE_QUEUED, DR_N };
 static const char *const dr_name[DR_N] = {
     "pool_fini", "map_virtual", "texture_release (queued)", "program_release", "finish", "read_texels (writer fence)",
-    "write_texels", "guest_read (writer fence)", "frame bound", "queue full", "check drain"};
+    "write_texels", "guest_read (writer fence)", "frame bound", "queue full", "check drain", "write_texels queued"};
+static TqPending tq;   // under rl
 
 static PlatMutex rl = PLAT_MUTEX_INIT;
 static PlatCond rcv = PLAT_COND_INIT;   // item queued, item taken, item done
@@ -258,6 +264,10 @@ static void replay_main(void *arg) {
                 rt_fatal("vk: replayed submission signalled %llu, queued as %llu", (unsigned long long)f,
                          (unsigned long long)it.value);
             free(it.h);
+        } else if (it.kind == RI_WRITE) {
+            TexelWrite *w = it.write;
+            vk_present_drain();
+            vk_write_texels(&w->t, w->has_v ? &w->v : NULL, &w->r, w->src, w->row, w->img);
         } else if (it.kind == RI_RELEASE) {
             vk_present_drain();
             vk_texture_release(it.tex);
@@ -269,7 +279,11 @@ static void replay_main(void *arg) {
         plat_mutex_lock(&rl);
         if (it.value && ft[it.value % FT_N].value == it.value) ft[it.value % FT_N].re = kern_now_ns();
         if (it.kind == RI_SUBMIT) r_submit_done = it.submit_no;
-        else r_presents_done++;
+        else if (it.kind == RI_WRITE) {   // not a present: the frame bound must not count it
+            tq_done(&tq, (uintptr_t)it.write->t.mem, it.write->t.L.size);
+            free(it.write->src);
+            free(it.write);
+        } else r_presents_done++;
         r_busy = 0;
         plat_cond_broadcast(&rcv);
     }
@@ -349,7 +363,8 @@ static uint64_t replay_enqueue(ReplayItem *it) {
         wait_counted(DR_FULL, p0);
         core_back_unlocked(&away);
     }
-    it->value = it->kind == RI_RELEASE ? 0 : vk_sync_reserve();   // a release signals nothing
+    // a release and a texture write signal nothing
+    it->value = it->kind == RI_RELEASE || it->kind == RI_WRITE ? 0 : vk_sync_reserve();
     if (it->value) ft[it->value % FT_N].value = it->value, ft[it->value % FT_N].enq = kern_now_ns(),
                    ft[it->value % FT_N].rs = ft[it->value % FT_N].re = 0, ft[it->value % FT_N].kind = it->kind;
     rq[(rq_head + rq_n) % RQ_CAP] = *it;
@@ -496,6 +511,7 @@ static int replay_check(void) {
 // submission the replay has submitted. Submissions still queued or being recorded run after the copy, as on hardware
 // when the GPU has not reached them yet: the game only sees their texels after waiting on a sync, and every sync
 // value covers replay and GPU, so a read the game synchronised sees them. TOTK_REPLAY_CHECK compares with a full drain.
+static void queued_write_wait(uint64_t addr, uint64_t size);
 static void vk_be_read_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, uint8_t *dst, uint64_t row,
                               uint64_t img) {
     vk_sync_start();
@@ -503,6 +519,7 @@ static void vk_be_read_texels(const tex_t *t, const view_t *v, const NVNcopyRegi
         vk_read_texels(t, v, r, dst, row, img);
         return;
     }
+    if (t && t->mem) queued_write_wait((uintptr_t)t->mem, t->L.size);
     uint64_t f = vk_texture_last_write(t);
     plat_mutex_lock(&rl);
     dr_calls[DR_READ_TEXELS]++, dr_tcalls[DR_READ_TEXELS]++;
@@ -547,9 +564,50 @@ static void vk_be_read_texels(const tex_t *t, const view_t *v, const NVNcopyRegi
     plat_mutex_unlock(&rl);
     free(again);
 }
+// fastball: texel_queue.h. 1: a small write went on the queue, behind the submissions before it.
+static int write_texels_queued(const tex_t *t, const view_t *v, const NVNcopyRegion *r, const uint8_t *src, uint64_t row,
+                               uint64_t img) {
+    static int on = -1;
+    if (on < 0) {
+        on = cfg_bool("TOTK_WRITE_TEXELS_QUEUE");
+        rt_log("vk: small texture writes %s (MLB_WRITE_TEXELS_QUEUE=%d)",
+               on ? "queued behind earlier submissions" : "wait for the whole replay queue", on);
+    }
+    if (!on || !gfx_replay_async() || !t || !t->mem || !r || !src) return 0;
+    int bw, bh, bpb = nvn_fmt_bpb(t->d.format, &bw, &bh);
+    if (!bpb || r->width <= 0 || r->height <= 0) return 0;
+    uint64_t wb = (uint64_t)(((uint32_t)r->width + bw - 1) / bw) * bpb, hb = ((uint32_t)r->height + bh - 1) / bh;
+    uint64_t span = tq_span(wb, hb, r->depth > 0 ? (uint64_t)r->depth : 1, row, img);
+    if (!tq_queueable(span)) return 0;
+    TexelWrite *w = malloc(sizeof *w);
+    if (!w) return 0;
+    *w = (TexelWrite){.t = *t, .has_v = v != NULL, .r = *r, .row = row, .img = img, .src = tq_copy(src, span)};
+    if (v) w->v = *v;
+    plat_mutex_lock(&rl);
+    int added = w->src && tq_add(&tq, (uintptr_t)t->mem, t->L.size);
+    if (added) dr_calls[DR_WRITE_QUEUED]++, dr_tcalls[DR_WRITE_QUEUED]++;
+    plat_mutex_unlock(&rl);
+    if (!added) {
+        free(w->src);
+        free(w);
+        return 0;
+    }
+    ReplayItem it = {.kind = RI_WRITE, .write = w};
+    replay_enqueue(&it);
+    return 1;
+}
+// A CPU read of storage a queued write has yet to reach waits for it.
+static void queued_write_wait(uint64_t addr, uint64_t size) {
+    if (!__atomic_load_n(&tq.pending, __ATOMIC_ACQUIRE)) return;
+    plat_mutex_lock(&rl);
+    int hit = tq_overlaps(&tq, addr, size);
+    plat_mutex_unlock(&rl);
+    if (hit) replay_drain(DR_WRITE_TEXELS);
+}
 static void vk_be_write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, const uint8_t *src, uint64_t row,
                                uint64_t img) {
     vk_sync_start();
+    if (write_texels_queued(t, v, r, src, row, img)) return;
     replay_drain(DR_WRITE_TEXELS);
     vk_present_drain();
     vk_write_texels(t, v, r, src, row, img);
@@ -560,6 +618,7 @@ static void vk_be_guest_written(uint64_t addr, uint64_t size) { vk_sync_start();
 // renders, and clears gpu_dirty only for content that is on the queue. Submissions not replayed yet render after the
 // copy, as on hardware when the GPU has not reached them; they mark the texture dirty again for a later read.
 static void vk_be_guest_read(uint64_t addr, uint64_t size) {
+    queued_write_wait(addr, size);
     if (!vk_texture_cpu_stale(addr, size)) return;
     vk_sync_start();
     if (gfx_replay_async()) {

@@ -135,6 +135,8 @@ static const CfgMeta metas[] = {
     // Synchronous, it ran on the game's main thread after the game's own work, and busy at-bat scenes took 6-9 ms of
     // replay on top of 10-12 ms of game work a frame (45-55 fps).
     {"ASYNC_PREEMPT", "1", "0|1|2", RESTART}, {"REPLAY_ASYNC", "1", "0|1", RESTART},
+    // fastball: WRITE_TEXELS_QUEUE on (texel_queue.h): small texture writes no longer drain the replay queue.
+    {"WRITE_TEXELS_QUEUE", "1", "0|1", RESTART},
     {"FREE_CORES", "0", "0|1", RESTART}, {"TIMER_1MS", "1", "0|1", RESTART},
     // shaders and pipelines
     {"PIPE_SYNC", "0", "0|1", RESTART}, {"PIPE_WAIT", "default", "default|draw", RESTART}, {"PIPE_SKIP", "fullscreen", "strict|any|fullscreen", RESTART},
