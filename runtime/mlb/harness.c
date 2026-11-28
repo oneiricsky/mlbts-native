@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "harness_poll.h"
 #include "host.h"
 #include "platform/platform.h"
 #include "sha256.h"
@@ -365,28 +366,42 @@ static void write_teams(uint8_t *o) {
            (unsigned long long)(uintptr_t)o);
 }
 
+// One look for the filled match settings (see harness_poll.h before calling it repeatedly).
+static void find_settings(void) {
+    if (g_filled || !plat_mem_readable(OPT_PTR_ADDR, 8)) return;
+    uint64_t p = *(const uint64_t *)(uintptr_t)OPT_PTR_ADDR;
+    // the burst's last field is set and the home team still holds the game's default (LAD): filled, not yet ours
+    if (p && plat_mem_readable(p, 0x100) && ((uint8_t *)(uintptr_t)p)[0xff] == 1 && ((uint8_t *)(uintptr_t)p)[0x3f] == 27) {
+        g_opt = p;
+        if (InterlockedExchange(&g_filled, 1)) return;
+        if (g_sc.home >= 0 || g_sc.away >= 0) write_teams((uint8_t *)(uintptr_t)p);
+        harness_marker("match_settings");
+    }
+}
+
 void harness_set_teams(int home, int away) {
     if (!g_on) return;
     if (home >= 0 && home <= 29) g_sc.home = home;
     if (away >= 0 && away <= 29) g_sc.away = away;
-    if (g_opt) write_teams((uint8_t *)(uintptr_t)g_opt);
+    if (g_filled) write_teams((uint8_t *)(uintptr_t)g_opt);
+    else find_settings();
+}
+
+// A team override, or a scenario that dumps or stops at the match_settings marker.
+static int settings_needed(void) {
+    if (g_sc.home >= 0 || g_sc.away >= 0 || !strcmp(g_sc.stop_at_marker, "match_settings")) return 1;
+    for (int i = 0; i < g_sc.ndump; i++)
+        if (g_sc.dump[i].is_buffer && !strcmp(g_sc.dump[i].at, "match_settings")) return 1;
+    return 0;
 }
 
 // ---- watcher thread
 static DWORD WINAPI watcher(void *arg) {
     (void)arg;
     for (;;) {
-        Sleep(2);
-        if (!g_filled && plat_mem_readable(OPT_PTR_ADDR, 8)) {
-            uint64_t p = *(const uint64_t *)(uintptr_t)OPT_PTR_ADDR;
-            // the burst's last field is set and the home team still holds the game's default (LAD): filled, not yet ours
-            if (p && plat_mem_readable(p, 0x100) && ((uint8_t *)(uintptr_t)p)[0xff] == 1 && ((uint8_t *)(uintptr_t)p)[0x3f] == 27) {
-                g_opt = p;
-                InterlockedExchange(&g_filled, 1);
-                if (g_sc.home >= 0 || g_sc.away >= 0) write_teams((uint8_t *)(uintptr_t)p);
-                harness_marker("match_settings");
-            }
-        }
+        int poll = harness_poll_wanted(settings_needed(), g_filled, now_s());
+        Sleep(poll ? 2 : 10);
+        if (poll) find_settings();
         if (!g_stop && g_sc.stop_after_s > 0 && now_s() >= g_sc.stop_after_s) harness_request_stop("stop_after_s");
         if (g_stop) break;
     }
