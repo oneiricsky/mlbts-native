@@ -27,6 +27,7 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "nvn_tex.h"
+#include "replay_bound.h"
 #include "texel_queue.h"
 #include "vk.h"
 #include "vk_exec.h"
@@ -177,7 +178,6 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
 }
 
 // ---- Asynchronous replay
-enum { RI_SUBMIT, RI_PRESENT, RI_RELEASE, RI_WRITE };
 // fastball: RI_WRITE (texel_queue.h): the item owns copies of everything the call read.
 typedef struct { tex_t t; view_t v; int has_v; NVNcopyRegion r; uint64_t row, img; uint8_t *src; } TexelWrite;
 typedef struct {
@@ -203,7 +203,8 @@ static PlatCond rcv = PLAT_COND_INIT;   // item queued, item taken, item done
 static struct { uint64_t value, enq, rs, re; int kind; } ft[FT_N];
 static ReplayItem rq[RQ_CAP];
 static int rq_head, rq_n, r_busy, r_started;
-static uint64_t r_presents_queued, r_presents_done, r_submit_done, game_frames;
+static uint64_t r_presents_queued, game_frames;
+static RbDone rb;   // under rl (replay_bound.h)
 // Under rl: calls, calls that waited and the time waited per cause, since the last replay_log line and over the run.
 static uint64_t dr_calls[DR_N], dr_waits[DR_N], dr_ns[DR_N], dr_tcalls[DR_N], dr_twaits[DR_N], dr_tns[DR_N];
 // TOTK_REPLAY_CHECK: ReadTexels compared with a read after a full drain (under rl): checked, differing, differing
@@ -231,7 +232,7 @@ int gfx_replay_async(void) { return gfx_backend() == &gfx_vulkan_backend && vk_r
 uint64_t gfx_replayed_submits(void) {
     if (!gfx_replay_async()) return nvn_submit_count();
     plat_mutex_lock_shared(&rl);
-    uint64_t v = r_submit_done;
+    uint64_t v = rb.submit_done;
     plat_mutex_unlock_shared(&rl);
     return v;
 }
@@ -278,12 +279,14 @@ static void replay_main(void *arg) {
         }
         plat_mutex_lock(&rl);
         if (it.value && ft[it.value % FT_N].value == it.value) ft[it.value % FT_N].re = kern_now_ns();
-        if (it.kind == RI_SUBMIT) r_submit_done = it.submit_no;
-        else if (it.kind == RI_WRITE) {   // not a present: the frame bound must not count it
+        static int count_releases = -1;
+        if (count_releases < 0) count_releases = !cfg_bool("TOTK_FRAME_BOUND");
+        rb_item_done(&rb, it.kind, it.submit_no, count_releases);
+        if (it.kind == RI_WRITE) {
             tq_done(&tq, (uintptr_t)it.write->t.mem, it.write->t.L.size);
             free(it.write->src);
             free(it.write);
-        } else r_presents_done++;
+        }
         r_busy = 0;
         plat_cond_broadcast(&rcv);
     }
@@ -430,10 +433,12 @@ static void vk_be_present(const tex_t *t, const int crop[4], uint64_t at_ns) {
     // Frame bound: the replay thread handled the previous present before this one is queued.
     plat_mutex_lock(&rl);
     dr_calls[DR_FRAME]++, dr_tcalls[DR_FRAME]++;
-    if (r_presents_done < r_presents_queued) {
+    if (rb_must_wait(&rb, r_presents_queued)) {
         uint64_t p0 = perf_begin();
-        while (r_presents_done < r_presents_queued) plat_cond_wait(&rcv, &rl);
+        int away = core_away_unlocked();
+        while (rb_must_wait(&rb, r_presents_queued)) plat_cond_wait(&rcv, &rl);
         wait_counted(DR_FRAME, p0);
+        core_back_unlocked(&away);
     }
     r_presents_queued++;
     plat_mutex_unlock(&rl);

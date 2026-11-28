@@ -137,6 +137,8 @@ static const CfgMeta metas[] = {
     {"ASYNC_PREEMPT", "1", "0|1|2", RESTART}, {"REPLAY_ASYNC", "1", "0|1", RESTART},
     // fastball: WRITE_TEXELS_QUEUE on (texel_queue.h): small texture writes no longer drain the replay queue.
     {"WRITE_TEXELS_QUEUE", "1", "0|1", RESTART},
+    // fastball: FRAME_BOUND on (replay_bound.h): only presents count toward the one-frame-ahead bound.
+    {"FRAME_BOUND", "1", "0|1", RESTART},
     {"FREE_CORES", "0", "0|1", RESTART}, {"TIMER_1MS", "1", "0|1", RESTART},
     // shaders and pipelines
     {"PIPE_SYNC", "0", "0|1", RESTART}, {"PIPE_WAIT", "default", "default|draw", RESTART}, {"PIPE_SKIP", "fullscreen", "strict|any|fullscreen", RESTART},
