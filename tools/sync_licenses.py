@@ -50,13 +50,10 @@ def text_of(source):
 
 
 def index():
-    rows = "".join(f"| [{name}]({name}) | {what} | `{source}` |\n" for name, source, what in ENTRIES)
+    rows = "".join(f"| [{name}]({name}) | {what} |\n" for name, _, what in ENTRIES)
     return ("# Licence texts\n\n"
-            "Copies of the licence text of each third-party part, written by `python -I tools/sync_licenses.py`; do not edit\n"
-            "them here. Sources, versions and the files each part went into are in\n"
-            "[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). The parts only a setup release carries (llvm-mingw,\n"
-            "Python, NumPy, lz4, Ninja) and the DLLs the setup downloads from NVIDIA and AMD are not copied here.\n\n"
-            "| File | Covers | Copied from |\n| --- | --- | --- |\n" + rows).encode()
+            "Written by `python -I tools/sync_licenses.py`; do not edit by hand.\n\n"
+            "| File | Covers |\n| --- | --- |\n" + rows).encode()
 
 
 def outputs():
