@@ -18,6 +18,11 @@ take one PS5 file, each of their lines also has <full>, a hash of the whole deco
 
 checks an existing index against the PS5 files it names (no Switch files needed): one line per problem, a count at
 the end, exit status 1 when there is any. docs/ps5-textures.md says what each message means.
+
+--menus adds the menu pictures that are larger on PS5 (members of the bundles in MENU_BUNDLES). Their lines are
+`<hash> <width> <height> 1 0 =<full>/<bytes> @<offset>:<w>:<h>:<format> <PS5 bundle>#<member>`: the one level of the
+PS5 member starts at <offset> in the bundle. The control diagrams, which show a PlayStation controller on PS5, are left
+out unless --controller-diagrams is given.
 """
 import argparse, hashlib, re, struct, sys
 from pathlib import Path
@@ -25,6 +30,14 @@ from pathlib import Path
 PREFIX = 16384
 KINDS = ("COLOR", "NORMAL")
 PS5_HEADER = 1440   # header bytes of every PS5 file looked at (all 11-level BC7 heads, 7,116 index lines)
+# The only menu textures found larger on PS5 (2026-11-29, every .TEX under UI, LOADINGSCREENBACKGROUNDS, LIVECONTENT,
+# OSD and CREATEUNIFORM compared).
+MENU_BUNDLES = ("LOADINGSCREENBACKGROUNDS/LOADINGBALL.TEX", "UI/GAME/GAME.TEX", "UI/GAME/TRAIN.TEX")
+# Their PS5 picture is of a PlayStation controller, not the same art at a larger size.
+CONTROLLER_DIAGRAMS = frozenset((
+    "analogmeterall", "buttonaccuracythrowing", "buttonthrowing", "classicbaserunning", "classicmeterall",
+    "defaultbaserunning", "directionhittingall", "fieldingdriftingball", "fieldingoff", "fieldingtrackball",
+    "pinpointpitch", "pitchmeterall", "pulsemeterall"))
 
 
 def u32(d, o):
@@ -96,6 +109,98 @@ def switch_variants(path, full=False):
                 data += lz4_prefix(d[hs + off:], want)
         out.append((w, h, u32(d, mips), data))
     return out
+
+
+def block_bytes(w, h, code):
+    return ((w + 3) // 4) * ((h + 3) // 4) * (8 if code == 13 else 16)
+
+
+def bundle_members(path, magic):
+    """{name: (width, height, levels, bytes, stored bytes, file offset, format code)} of a TX12 bundle."""
+    with open(path, "rb") as f:
+        d = f.read(48)
+        if d[:8] != magic:
+            raise ValueError(f"not a {magic[:7].decode()} file")
+        n = u32(d, 0x14)
+        if not 0 < n < 20000:
+            raise ValueError(f"not a bundle ({n} members)")
+        d += f.read(320 * n)
+    if len(d) < 48 + 320 * n:
+        raise ValueError("the member table is cut short")
+    out = {}
+    for i in range(n):
+        b = 48 + 320 * i
+        name = d[b:b + 48].split(b"\0")[0].decode(errors="replace")
+        w, h = struct.unpack_from("<HH", d, b + 0x54)
+        out[name] = (w, h, u32(d, b + 0x5c), u32(d, b + 0x50), u32(d, b + 0xc4), u32(d, b + 0x124),
+                     u32(d, b + 0x12c) & 0xFFFF)
+    return out
+
+
+def menu_entries(ps5_root, nsw, bundles=MENU_BUNDLES, controller_diagrams=False):
+    """(index lines, {"bundle#member": why it was left out}) for the pictures that are larger on PS5."""
+    found, unused = {}, {}
+    for rel in bundles:
+        try:
+            switch = bundle_members(Path(nsw) / rel, b"TX12NSW\0")
+            ps5 = bundle_members(Path(ps5_root) / "PS5" / rel, b"TX12PS5\0")
+        except (ValueError, OSError) as e:
+            unused[rel] = str(e)
+            continue
+        data = (Path(nsw) / rel).read_bytes()
+        with open(Path(ps5_root) / "PS5" / rel, "rb") as f:
+            for name, (w, h, levels, raw, stored, off, code) in switch.items():
+                if name not in ps5:
+                    continue
+                pw, ph, plevels, praw, pstored, poff, pcode = ps5[name]
+                if pw * ph <= w * h or (name in CONTROLLER_DIAGRAMS and not controller_diagrams):
+                    continue
+                ratio = pw // w if w and pw % w == 0 else 0
+                if ((levels, plevels) != (1, 1) or code != pcode or code not in (13, 22) or not ratio
+                        or ratio & (ratio - 1) or ph != h * ratio or praw != pstored
+                        or praw != block_bytes(pw, ph, pcode)):
+                    unused[f"{rel}#{name}"] = "a layout the loader does not handle"
+                    continue
+                try:
+                    store = lz4_prefix(data[off:off + stored], raw) if stored != raw else data[off:off + raw]
+                except IndexError:
+                    store = b""
+                f.seek(poff)
+                body = f.read(praw)
+                if len(store) != raw or len(body) != praw:
+                    unused[f"{rel}#{name}"] = "the file is cut short"
+                    continue
+                key = (fnv64(store[:PREFIX]), w, h, fnv64(store), raw)
+                found.setdefault(key, []).append((rel, name, f"@{poff}:{pw}:{ph}:{pcode}", hashlib.sha256(body).digest()))
+    lines = []
+    for (hsh, w, h, full, raw), group in sorted(found.items(), key=lambda kv: kv[1][0][:2]):
+        if len({g[3] for g in group}) > 1:
+            for rel, name, *_ in group:
+                unused[f"{rel}#{name}"] = "the same Switch picture has different PS5 pictures"
+            continue
+        rel, name, at, _ = group[0]
+        lines.append(f"{hsh:016x} {w} {h} 1 0 ={full:016x}/{raw} {at} PS5/{rel}#{name}")
+    return lines, unused
+
+
+def check_member(root, w, h, rel, at):
+    """Problems of one menu line: the bundle must still hold that member at that place."""
+    path, _, name = rel.partition("#")
+    off, pw, ph, code = at
+    if not path.startswith("PS5/") or ".." in path.split("/") or not name:
+        return [f"{rel}: not a path of the form PS5/.../<bundle>.TEX#<member>"]
+    try:
+        rec = bundle_members(Path(root) / path, b"TX12PS5\0").get(name)
+    except (ValueError, OSError) as e:
+        return [f"{rel}: {e}"]
+    if rec is None or (rec[0], rec[1], rec[5], rec[6]) != (pw, ph, off, code):
+        return [f"{rel}: the bundle no longer holds this member at that offset, size and format"]
+    ratio = pw // w if pw % w == 0 else 0
+    if code not in (13, 22) or not ratio or ratio & (ratio - 1) or ph != h * ratio:
+        return [f"{rel}: {pw}x{ph} format {code} cannot stand in for {w}x{h}"]
+    if off + block_bytes(pw, ph, code) > (Path(root) / path).stat().st_size:
+        return [f"{rel}: the member lies outside the file"]
+    return []
 
 
 def ps5_info(path):
@@ -174,9 +279,13 @@ def check_index(index_path, ps5_root=None):
             continue
         lines += 1
         f = ln.split(None, 5)
-        full = ""
+        full, at = "", None
         if len(f) == 6 and re.fullmatch(r"=[0-9a-fA-F]{1,16}/[1-9][0-9]* +.*", f[5]):
             full, f[5] = f[5].split(None, 1)
+        if len(f) == 6:
+            m = re.fullmatch(r"@([0-9]+):([0-9]+):([0-9]+):([0-9]+) +(.*)", f[5])
+            if m:
+                at, f[5] = tuple(int(x) for x in m.groups()[:4]), m.group(5)
         try:
             if len(f) != 6 or not re.fullmatch(r"[0-9a-fA-F]{1,16}", f[0]):
                 raise ValueError
@@ -186,15 +295,18 @@ def check_index(index_path, ps5_root=None):
         except ValueError:
             probs.append((no, "not a line of the form <hash> <width> <height> <levels> <drop> [=<full>/<bytes>] <PS5 file>"))
             continue
-        entries.append((no, int(f[0], 16), w, h, lv, drop, f[5], full))
+        entries.append((no, int(f[0], 16), w, h, lv, drop, f[5], full, at))
     if root is None:
         probs.append((0, "no root line in the index and no --ps5 folder given"))
         return lines, probs
-    for no, hsh, w, h, lv, drop, rel, full in entries:
+    for no, hsh, w, h, lv, drop, rel, full, at in entries:
         seen.setdefault((hsh, w, h, lv), {})[rel] = full
-    for no, hsh, w, h, lv, drop, rel, full in entries:
+    for no, hsh, w, h, lv, drop, rel, full, at in entries:
         if len(seen[(hsh, w, h, lv)]) > 1 and not all(seen[(hsh, w, h, lv)].values()):
             probs.append((no, f"{rel}: another PS5 file has the same hash and size, the two cannot be told apart"))
+        if at:
+            probs += [(no, msg) for msg in check_member(root, w, h, rel, at)]
+            continue
         parts = rel.split("/")
         if parts[0] != "PS5" or ".." in parts or not rel.upper().endswith(".TEX") or len(parts) < 3:
             probs.append((no, f"{rel}: not a path of the form PS5/.../<name>.TEX"))
@@ -249,6 +361,9 @@ def main():
     ap.add_argument("--heads", nargs="*", default=[], help="player folders under CHARACTERS/HEADS")
     ap.add_argument("--no-color", action="store_true", help="the normal maps only")
     ap.add_argument("--all-heads", action="store_true", help="every player folder under CHARACTERS/HEADS")
+    ap.add_argument("--menus", action="store_true", help="the menu pictures that are larger on PS5")
+    ap.add_argument("--controller-diagrams", action="store_true",
+                    help="with --menus, also the control diagrams (they show a PlayStation controller)")
     ap.add_argument("tex", nargs="*", help="paths under NSW/ (and PS5/)")
     a = ap.parse_args()
     if a.check:
@@ -271,10 +386,16 @@ def main():
             if (nsw / rel).exists() or not a.all_heads:
                 paths.append(rel)
     entries, report = build_index(Path(a.ps5), nsw, list(dict.fromkeys(paths)), every, a.scale, a.max_dim)
+    menu, left = menu_entries(Path(a.ps5), nsw, controller_diagrams=a.controller_diagrams) if a.menus else ([], {})
+    entries += menu
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(f"root {a.ps5}\n" + "".join(ln + "\n" for ln in entries))
     print_report(report, kinds, Path(a.ps5), nsw, a.all_heads)
+    if a.menus:
+        print(f"menus: {len(menu)} pictures indexed, {len(left)} not usable")
+        for rel, why in sorted(left.items()):
+            print(f"  not used: {rel}: {why}")
     print(f"{len(entries)} entries -> {out}")
 
 

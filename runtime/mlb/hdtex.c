@@ -10,6 +10,9 @@
 // level's size in the rows at 0x1a0 (32 bytes each, size at +4, the bytes left after it at +0). Blocks sit in 64-byte
 // units along strips four block rows high: 2x4 blocks for 8-byte blocks, 1x4 for 16-byte ones.
 //
+// Menu pictures (--menus) are members of bundles: one level each, tiled the same way, at an offset the index line gives
+// as "@<offset>:<w>:<h>:<format code>" before "<PS5 bundle>#<member>".
+//
 // MLB_HD_TEXTURES: unset or 1, the "hdtex" folder of the working directory when it has an index.txt; "off" or 0 none;
 // else the folder. index.txt: "root <PS5 app folder>", then
 // "<hash> <width> <height> <levels> <drop> [=<full hash>/<bytes>] <PS5 file>" lines.
@@ -34,6 +37,9 @@ struct MlbHdEntry {
     volatile uint8_t opened;   // the game has opened the Switch file of this name
     uint32_t full_len;         // 0 when the first 16 KiB decide
     uint64_t full;             // hash of the first full_len bytes of the storage
+    uint32_t at;               // a bundle member's file offset
+    uint16_t pw, ph;           // and its PS5 size; 0: a file of its own
+    uint8_t code;              // and format: 13 BC1, 22 BC7
     char *path;
 };
 
@@ -84,10 +90,18 @@ static void init(void *arg) {
             if (sscanf(line + off, "=%llx/%u %n", &full, &full_len, &more) < 2 || !more || !full_len) continue;
             off += more;
         }
+        unsigned at = 0, pw = 0, ph = 0, code = 0;
+        if (line[off] == '@') {
+            int more = 0;
+            if (sscanf(line + off, "@%u:%u:%u:%u %n", &at, &pw, &ph, &code, &more) < 4 || !more || !pw || !ph ||
+                pw > 16384 || ph > 16384 || (code != 13 && code != 22) || !strchr(line + off + more, '#'))
+                continue;
+            off += more;
+        }
         int s = 0;
         while (s < nshapes && (shapes[s].w != w || shapes[s].h != ht || shapes[s].levels != lv)) s++;
         if (s == nshapes) {
-            if (s == (int)(sizeof shapes / sizeof *shapes)) continue;   // an index of head textures has two
+            if (s == (int)(sizeof shapes / sizeof *shapes)) continue;   // heads have two, the menu pictures four
             shapes[s].w = (uint16_t)w, shapes[s].h = (uint16_t)ht, shapes[s].levels = (uint16_t)lv, nshapes++;
         }
         if (nentries == cap) {
@@ -96,6 +110,7 @@ static void init(void *arg) {
         }
         entries[nentries++] = (MlbHdEntry){.hash = h, .w = (uint16_t)w, .h = (uint16_t)ht, .levels = (uint16_t)lv,
                                            .drop = (uint16_t)drop, .full_len = full_len, .full = full,
+                                           .at = at, .pw = (uint16_t)pw, .ph = (uint16_t)ph, .code = (uint8_t)code,
                                            .path = _strdup(line + off)};
     }
     fclose(f);
@@ -104,10 +119,10 @@ static void init(void *arg) {
         for (int i = 0; i < nentries; i++) byname[i] = &entries[i];
         qsort(byname, (size_t)nentries, sizeof *byname, cmp_name);
     }
-    int ncolor = 0;
-    for (int i = 0; i < nentries; i++) ncolor += strstr(entries[i].path, "-COLOR.TEX") != NULL;
-    rt_log("hdtex: %d PS5 textures indexed (%d colour, %d normal lines; %s), from %s", nentries, ncolor, nentries - ncolor,
-           path, root);
+    int ncolor = 0, nmenu = 0;
+    for (int i = 0; i < nentries; i++) ncolor += strstr(entries[i].path, "-COLOR.TEX") != NULL, nmenu += entries[i].pw != 0;
+    rt_log("hdtex: %d PS5 textures indexed (%d colour, %d normal, %d menu lines; %s), from %s", nentries, ncolor,
+           nentries - ncolor - nmenu, nmenu, path, root);
 }
 
 int mlb_hd_on(void) {
@@ -186,8 +201,45 @@ static void fail(const char *fmt, const char *path) {
     if (__atomic_add_fetch(&n, 1, __ATOMIC_RELAXED) <= 8) rt_log(fmt, path);
 }
 
+// The levels of `out` laid out for its width, height, levels and bpb, and its zeroed data.
+static void alloc_levels(MlbHdTex *out) {
+    size_t total = 0;
+    for (uint32_t l = 0; l < out->levels; l++) {
+        out->lw[l] = blk4(mip(out->width, l)), out->lh[l] = blk4(mip(out->height, l));
+        out->off[l] = total;
+        total += (((size_t)out->lw[l] * out->lh[l] * out->bpb) + 15) & ~(size_t)15;
+    }
+    out->data = calloc(1, total);
+    if (!out->data) rt_fatal("hdtex: out of memory");
+    out->size = total;
+}
+
+// A bundle member: one level, at the offset the index gives.
+static int load_member(const MlbHdEntry *e, MlbHdTex *out) {
+    char path[1500];
+    snprintf(path, sizeof path, "%s/%.*s", root, (int)strcspn(e->path, "#"), e->path);
+    FILE *f = fopen(path, "rb");
+    if (!f) { fail("hdtex: cannot open %s", path); return 0; }
+    uint32_t bpb = e->code == 13 ? 8 : 16;
+    size_t n = (size_t)blk4(e->pw) * blk4(e->ph) * bpb;
+    uint8_t magic[8], *body = malloc(n);
+    int ok = body && fread(magic, 1, 8, f) == 8 && !memcmp(magic, "TX12PS5", 8) && !fseek(f, (long)e->at, SEEK_SET) &&
+             fread(body, 1, n, f) == n;
+    if (ok) {
+        out->width = e->pw, out->height = e->ph, out->levels = 1, out->bpb = bpb;
+        alloc_levels(out);
+        level_to_rows(body, n, out->lw[0], out->lh[0], bpb, out->data);
+    } else {
+        fail("hdtex: cannot read a menu picture from %s", path);
+    }
+    fclose(f);
+    free(body);
+    return ok;
+}
+
 int mlb_hd_load(const MlbHdEntry *e, MlbHdTex *out) {
     memset(out, 0, sizeof *out);
+    if (e->pw) return load_member(e, out);
     char path[1500];
     snprintf(path, sizeof path, "%s/%s", root, e->path);
     FILE *f = fopen(path, "rb");
@@ -232,15 +284,7 @@ int mlb_hd_load(const MlbHdEntry *e, MlbHdTex *out) {
         body = malloc(hi - lo);
         if (!body || fseek(f, (long)(hs + lo), SEEK_SET) || fread(body, 1, hi - lo, f) != hi - lo) { fail("hdtex: cannot read %s", path); break; }
         out->width = mip(W, drop), out->height = mip(H, drop), out->levels = nm - drop, out->bpb = bpb;
-        size_t total = 0;
-        for (uint32_t l = 0; l < out->levels; l++) {
-            out->lw[l] = blk4(mip(out->width, l)), out->lh[l] = blk4(mip(out->height, l));
-            out->off[l] = total;
-            total += (((size_t)out->lw[l] * out->lh[l] * bpb) + 15) & ~(size_t)15;
-        }
-        out->data = calloc(1, total);
-        if (!out->data) rt_fatal("hdtex: out of memory");
-        out->size = total;
+        alloc_levels(out);
         for (uint32_t l = 0; l < out->levels; l++)
             level_to_rows(body + (offs[drop + l] - lo), sizes[drop + l], out->lw[l], out->lh[l], bpb, out->data + out->off[l]);
         ok = out->levels > 0;

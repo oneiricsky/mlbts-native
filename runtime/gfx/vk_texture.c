@@ -1291,7 +1291,7 @@ static void hd_apply(Tex *e) {
     const nvn_texdesc *d = &e->t.d;
     uint32_t levels = umax(d->levels, 1);
     const MlbHdEntry *h = NULL;
-    if (mlb_hd_on() && d->target == NVN_TEXTURE_TARGET_2D && levels >= 2 && mlb_hd_shape(d->width, d->height, levels))
+    if (mlb_hd_on() && d->target == NVN_TEXTURE_TARGET_2D && mlb_hd_shape(d->width, d->height, levels))
         h = mlb_hd_find(e->t.mem, e->t.L.size, d->width, d->height, levels);
     if (!h) {
         hd_drop(e);

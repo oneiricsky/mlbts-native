@@ -1,14 +1,14 @@
 # PS5 textures in place of the Switch ones
 
-An optional feature (`MLB_HD_TEXTURES`): a player's face colour and normal maps from a PS5 dump of the game are used
-instead of the Switch ones. Nothing is shipped; it reads the user's own dump, and it does nothing without an index
+An optional feature (`MLB_HD_TEXTURES`): a player's face colour and normal maps, and a few menu pictures, from a PS5
+dump of the game are used instead of the Switch ones. Nothing is shipped; it reads the user's own dump, and it does nothing without an index
 file.
 
 ## Using it
 
 ```
 python -I tools/make_hd_index.py --ps5 <PS5 dump folder> --romfs work/build/game/romfs \
-    --out work/build/hdtex/index.txt --all-heads
+    --out work/build/hdtex/index.txt --all-heads --menus
 ```
 
 `--all-heads` takes every head under `CHARACTERS/HEADS`; `--heads NAME ...` takes some of them, or pass paths under
@@ -52,6 +52,26 @@ The 20 colour and 19 normal Switch textures that get a twin's file are the first
 Not covered: the crowd's heads (1,036 textures under `PS5/STADIUMS/COMMON/CROWD/HEADS`), the created-player layers
 (`PS5/CREATEPLAYER`) and mascots. Each is a different category whose compute passes have not been checked.
 
+## Menu pictures
+
+`--menus` adds 153 pictures. Every `.TEX` under `UI`, `LOADINGSCREENBACKGROUNDS`, `LIVECONTENT`, `OSD` and
+`CREATEUNIFORM` was compared (2026-11-29): only these are larger on PS5.
+
+| Pictures | Switch | PS5 |
+|---|---|---|
+| The loading-screen ball, 150 frames | 48x48 | 192x192 |
+| Auto baserunning diagram | 256x256 | 512x512 |
+| Two pitch meter bars (the same in two bundles); the PS5 outline is thinner | 8x64, 32x64 | 16x128, 64x128 |
+
+Thirteen control diagrams are also 512x512 on PS5, but show a PlayStation 5 controller where the Switch ones show
+Joy-Cons. They are left out; `--controller-diagrams` takes them too. Player cards and the other menu art are the same
+size on both consoles. The menu movies (`.BIK`, 11.9 GB against 4.2 GB) are not textures and were not looked at.
+
+A menu picture is one level inside a bundle of many. Each Switch member is its own LZ4 block, at the file offset in
+its 320-byte record (stored bytes at `+0xc4`, offset at `+0x124`, raw bytes at `+0x50`); the PS5 members are raw and
+tiled like the heads. The index line is `<hash> <w> <h> 1 0 =<full>/<bytes> @<offset>:<w>:<h>:<format>
+<bundle>#<member>`, always with the whole-storage hash, because many pictures start with the same transparent rows.
+
 ### Checking an index
 
 ```
@@ -70,6 +90,7 @@ and PS5 loader, and needs the dump.
 | --- | --- |
 | `not a line of the form <hash> <width> <height> <levels> <drop> [=<full>/<bytes>] <PS5 file>` | The line cannot be read; the game ignores it. |
 | `no root line in the index and no --ps5 folder given` | There is no dump folder to look in. |
+| `the bundle no longer holds this member at that offset, size and format` | The dump changed since the menu line was written; build the index again. |
 | `not a path of the form PS5/.../<name>.TEX` | The file path is outside `PS5/`, has `..`, or is not a `.TEX` file. |
 | `the file name does not start with its folder name X` | The name and folder disagree (`AAA/BBB-NORMAL.TEX`), so the entry may belong to another player. |
 | `another PS5 file has the same hash and size, the two cannot be told apart` | Two files share an index key and a line lacks the whole-storage hash; the builder always adds it, so the index was edited or built by hand. |

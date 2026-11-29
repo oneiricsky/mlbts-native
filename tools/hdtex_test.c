@@ -1,4 +1,4 @@
-// Checks runtime/mlb/hdtex.c against every head texture of the game, without the game and without a GPU: each Switch
+// Checks runtime/mlb/hdtex.c against every head texture of the game and every menu picture in the index, without the game and without a GPU: each Switch
 // file is decompressed into the "storage" the game would upload, and the real lookup and PS5 loader run on it.
 //
 //   mkdir -p work/scratch
@@ -105,6 +105,55 @@ static void close_all(void) {
     for (int i = 0; i < nentries; i++) entries[i].opened = 0;
 }
 
+// Every menu line ("PS5/<bundle>#<member>"): the Switch member's storage must find it, and it must load at the PS5 size.
+static void check_menus(const char *romfs) {
+    int lines = 0, found = 0, nloaded = 0;
+    char last[700] = "";
+    uint8_t *d = NULL;
+    size_t n = 0;
+    for (int i = 0; i < nentries; i++) {
+        const char *hash = strchr(entries[i].path, '#');
+        if (!hash) continue;
+        lines++;
+        char path[1500];
+        snprintf(path, sizeof path, "%s/NSW/%.*s", romfs, (int)(hash - entries[i].path - 4), entries[i].path + 4);
+        if (strcmp(path, last)) free(d), d = read_file(path, &n), snprintf(last, sizeof last, "%s", path);
+        CHECK(d, "%s: cannot read", path);
+        if (!d) continue;
+        for (uint32_t m = 0, count = rd32(d, 0x14); m < count; m++) {
+            const uint8_t *r = d + 48 + 320 * (size_t)m;
+            if (strcmp((const char *)r, hash + 1)) continue;
+            uint32_t w = r[0x54] | r[0x55] << 8, ht = r[0x56] | r[0x57] << 8;
+            uint32_t raw = rd32(r, 0x50), stored = rd32(r, 0xc4), at = rd32(r, 0x124);
+            uint8_t *st = malloc(raw);
+            if (stored != raw) lz4(d + at, st, raw);
+            else memcpy(st, d + at, raw);
+            CHECK(mlb_hd_shape(w, ht, 1), "%s: shape %ux%u not in the index", hash + 1, w, ht);
+            const MlbHdEntry *e = mlb_hd_find(st, raw, w, ht, 1);
+            CHECK(e == &entries[i], "%s: found %s", entries[i].path, e ? e->path : "nothing");
+            if (e) {
+                found++;
+                st[raw - 1] ^= 1;
+                CHECK(!mlb_hd_find(st, raw, w, ht, 1), "%s: a changed storage still matched", entries[i].path);
+                MlbHdTex t;
+                int ok = mlb_hd_load(e, &t);
+                CHECK(ok, "%s: does not load", e->path);
+                if (ok) {
+                    nloaded++;
+                    CHECK(t.levels == 1 && t.width > w && t.width / w == t.height / ht &&
+                              t.size >= (size_t)t.lw[0] * t.lh[0] * t.bpb && t.lw[0] == (t.width + 3) / 4,
+                          "%s: %ux%u, %u levels", e->path, t.width, t.height, t.levels);
+                    mlb_hd_free(&t);
+                }
+            }
+            free(st);
+            break;
+        }
+    }
+    free(d);
+    printf("MENU: %d index lines, %d found by their Switch storage, %d loaded\n", lines, found, nloaded);
+}
+
 int main(int argc, char **argv) {
     if (argc != 3) return printf("usage: hdtex_test <index folder> <romfs folder>\n"), 2;
     g_index = argv[1];
@@ -195,6 +244,8 @@ int main(int argc, char **argv) {
                k ? "NORMAL" : "COLOR", textures[k], exact[k], twin[k], switch_kept[k]);
     printf("%d needed the opened file, %d checked against a changed storage, %d index lines loaded\n", by_open,
            tail_checked, nload);
+
+    check_menus(argv[2]);
 
     // the fallback: a dump that is gone loads nothing
     MlbHdTex t;

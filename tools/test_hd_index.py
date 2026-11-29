@@ -198,6 +198,89 @@ def storage(tail=b"", fill=1):
     return bytes([fill]) * m.PREFIX + tail
 
 
+def bundle_bytes(members, magic):
+    """A TX12 bundle of one-level pictures: members is [(name, width, height, code, bytes, compressed)]."""
+    n = len(members)
+    start = 48 + 320 * n
+    hd, body = bytearray(start), bytearray()
+    hd[:8] = magic
+    struct.pack_into("<I", hd, 0x14, n)
+    for i, (name, w, h, code, data, packed) in enumerate(members):
+        b = 48 + 320 * i
+        stored = lz4_literals(data) if packed else data
+        hd[b:b + len(name)] = name.encode()
+        struct.pack_into("<I", hd, b + 0x50, len(data))
+        struct.pack_into("<HH", hd, b + 0x54, w, h)
+        struct.pack_into("<I", hd, b + 0x5c, 1)
+        struct.pack_into("<I", hd, b + 0xc4, len(stored))
+        struct.pack_into("<I", hd, b + 0x124, start + len(body))
+        struct.pack_into("<I", hd, b + 0x12c, 0x20000 | code)
+        body += stored
+    struct.pack_into("<I", hd, 0x0c, len(body))
+    return bytes(hd + body)
+
+
+class MenuTest(unittest.TestCase):
+    REL = "UI/GAME/GAME.TEX"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.nsw = self.root / "NSW"
+
+    def put(self, switch, ps5, rel=None):
+        for p, data, magic in ((self.nsw / (rel or self.REL), switch, b"TX12NSW\0"),
+                               (self.root / "PS5" / (rel or self.REL), ps5, b"TX12PS5\0")):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(bundle_bytes(data, magic))
+
+    @staticmethod
+    def pic(name, side, fill, packed=False, code=22):
+        return (name, side, side, code, bytes([fill]) * blocks(side, side, 8 if code == 13 else 16), packed)
+
+    def build(self, rels=None, **kw):
+        lines, report = m.menu_entries(self.root, self.nsw, rels or [self.REL], **kw)
+        index = self.root / "index.txt"
+        index.write_text(f"root {self.root}\n" + "".join(ln + "\n" for ln in lines))
+        self.assertEqual(m.check_index(index)[1], [])
+        return lines, report
+
+    def test_a_larger_ps5_picture_gets_a_line_with_the_whole_storage_hash(self):
+        self.put([self.pic("ball", 16, 7, packed=True), self.pic("same", 16, 8)],
+                 [self.pic("ball", 64, 9), self.pic("same", 16, 8)])
+        lines, _ = self.build()
+        data = bytes([7]) * 256
+        off = len(bundle_bytes([self.pic("ball", 64, 9), self.pic("same", 16, 8)], b"TX12PS5\0")) - 4096 - 256
+        h = f"{m.fnv64(data):016x}"
+        self.assertEqual(lines, [f"{h} 16 16 1 0 ={h}/256 @{off}:64:64:22 PS5/{self.REL}#ball"])
+
+    def test_controller_diagrams_stay_out_unless_asked_for(self):
+        self.put([self.pic("buttonthrowing", 16, 1)], [self.pic("buttonthrowing", 32, 2)])
+        self.assertEqual(self.build()[0], [])
+        self.assertEqual(len(self.build(controller_diagrams=True)[0]), 1)
+
+    def test_the_same_picture_in_two_bundles_is_one_line(self):
+        for rel in (self.REL, "UI/GAME/TRAIN.TEX"):
+            self.put([self.pic("bar", 16, 1)], [self.pic("bar", 32, 2)], rel)
+        self.assertEqual(len(self.build([self.REL, "UI/GAME/TRAIN.TEX"])[0]), 1)
+
+    def test_one_switch_picture_with_two_ps5_pictures_is_left_alone(self):
+        self.put([self.pic("a", 16, 1), self.pic("b", 16, 1)], [self.pic("a", 32, 2), self.pic("b", 32, 3)])
+        lines, report = self.build()
+        self.assertEqual(lines, [])
+        self.assertEqual(len(report), 2)
+
+    def test_check_finds_a_line_that_no_longer_fits_the_dump(self):
+        self.put([self.pic("ball", 16, 1)], [self.pic("ball", 64, 2)])
+        lines, _ = self.build()
+        self.put([self.pic("ball", 16, 1)], [self.pic("first", 16, 0), self.pic("ball", 64, 2)])
+        index = self.root / "index.txt"
+        n, probs = m.check_index(index)
+        self.assertEqual((n, len(probs)), (1, 1))
+        self.assertIn("ball", probs[0][1])
+
+
 class BuildTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
