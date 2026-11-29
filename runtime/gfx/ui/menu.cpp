@@ -326,7 +326,7 @@ static const char *const kMenuKeys[] = {
     "RENDER_SCALE", "UPSCALER", "SHARPNESS", "DLSS", "DLSS_PRESET", "FSR", "FSR_VERSION", "FSR_SHARPNESS", "AA", "AA_STRENGTH", "ANISO", "COLOR_PRESET", "COLOR_BRIGHTNESS", "COLOR_CONTRAST", "COLOR_SATURATION",
     "COLOR_GAMMA", "FULLSCREEN", "WINDOW_SIZE", "VK_PRESENT", "FPS_LIMIT", "ASPECT", "GPU_INDEX", "PERF_OVERLAY", "FRAME_QUEUE",
     "ASSUME_FOCUS", "KEEP_TUTORIALS", "RTTS_AUTOSAVE", "HIDE_OFFLINE_BANNER", "NO_NETWORK_ERROR", "WALKUP_LIGHT", "WALKUP_LEADERS", "MSDF_SKIP", "BASE_WINDOW_RES", "HD_TEXTURES", "HD_PAD_DIAGRAMS", "VOLUME", "PAD_MAP", "PROMPTS", "RUMBLE", "RUMBLE_STRENGTH", "STICK_DEADZONE", "LSTICK_DEADZONE",
-    "RSTICK_DEADZONE", "ASYNC_PREEMPT", "REPLAY_ASYNC", "FRAME_BOUND", "WRITE_TEXELS_QUEUE", "PIPE_WAIT", "PIPE_SKIP", "LIB_PREBUILD",
+    "RSTICK_DEADZONE", "ASYNC_PREEMPT", "REPLAY_ASYNC", "FRAME_BOUND", "KEEP_CLOCKS", "WRITE_TEXELS_QUEUE", "PIPE_WAIT", "PIPE_SKIP", "LIB_PREBUILD",
     "LIB_PREBUILD_THREADS", "PIPE_PREBUILD", "PREWARM_XLATE", "GPL", "ASTC", "MEMORY", "TEX_ALIAS",
     "TEX_VRAM_PRESSURE", "ASTC_BC", "LOD_GUARD", "FIX_C0", "FIX_ZERO", "BIND_SKIP", "SHADER_MEMO", "PIPE_MEMO",
     "TEX_MEMO", "DESC_TEMPLATE", "PUSH_SKIP", "SPLIT_DRAWS", "VK_VALIDATION", "VK_DYN_VERTEX", "VK_DYN_A2C",
@@ -971,6 +971,10 @@ static void tab_advanced(float scale) {
     opt_toggle("FRAME_BOUND", "Keep the game one frame ahead at most",
                "With the GPU frame prep thread on, the game waits for it to finish the previous frame. Off, it can run "
                "further ahead, which can add input delay.");
+    // fastball: keep_busy.h
+    opt_toggle("KEEP_CLOCKS", "Keep the graphics card clocked up",
+               "Gives the card extra work while the game draws, so it does not slow down between frames. Uses more power "
+               "and runs warmer. Takes effect at once.");
     // fastball: texel_queue.h
     opt_toggle("WRITE_TEXELS_QUEUE", "Queue small texture writes",
                "The pitch meter's texture updates wait their turn on the GPU frame prep thread instead of stopping the "

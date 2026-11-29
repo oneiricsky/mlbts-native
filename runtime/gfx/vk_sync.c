@@ -17,6 +17,7 @@
 
 #include "gfx.h"
 #include "host.h"
+#include "keep_busy.h"
 #include "nvn_api.h"
 #include "vk.h"
 #include "platform/platform.h"
@@ -410,6 +411,7 @@ uint64_t vk_sync_reserve(void) {
 }
 
 uint64_t vk_sync_submit(const uint64_t *handles, int n) {
+    vk_keepbusy_note();   // fastball: keep_busy.h
     vk_sync_start();
     VkCtx *c = vk_ctx();
     // fastball diagnosis (MLB_TRACE=perf): the replay's phases per timeline value (vt, vk_sync_phase_times). beg is

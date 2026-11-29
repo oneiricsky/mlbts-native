@@ -140,6 +140,10 @@ static const CfgMeta metas[] = {
     {"ASYNC_PREEMPT", "1", "0|1|2", RESTART}, {"REPLAY_ASYNC", "1", "0|1", RESTART},
     // fastball: WRITE_TEXELS_QUEUE on (texel_queue.h): small texture writes no longer drain the replay queue.
     {"WRITE_TEXELS_QUEUE", "1", "0|1", RESTART},
+    // fastball: KEEP_CLOCKS off (vk_keepbusy.c): an extra GPU load while the game draws, so the card keeps its clock.
+    // KEEP_CLOCKS_LOAD: the share of time that load takes, 5 to 90 (read when the load first starts).
+    {"KEEP_CLOCKS", "0", "0|1", LIVE},
+    {"KEEP_CLOCKS_LOAD", "30", "5..90", RESTART},
     // fastball: FRAME_BOUND on (replay_bound.h): only presents count toward the one-frame-ahead bound.
     {"FRAME_BOUND", "1", "0|1", RESTART},
     {"FREE_CORES", "0", "0|1", RESTART}, {"TIMER_1MS", "1", "0|1", RESTART},
