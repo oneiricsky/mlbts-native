@@ -4,7 +4,9 @@
 //   mkdir -p work/scratch
 //   "C:/Program Files/LLVM/bin/clang.exe" -O2 -Wall -std=gnu11 -D_CRT_SECURE_NO_WARNINGS -I runtime/mlb \
 //       -I runtime/core -o work/scratch/hdtex_test.exe tools/hdtex_test.c
-//   work/scratch/hdtex_test.exe work/build/hdtex work/build/game/romfs
+//   work/scratch/hdtex_test.exe work/build/hdtex work/build/game/romfs [pad]
+//
+// "pad" runs it with MLB_HD_PAD_DIAGRAMS on; run it both ways.
 //
 // (from the repository root, in bash). Needs the PS5 dump the index names. Each head is looked up as in a match that
 // opened only that head's two files. The exit code is 0 when every check passes.
@@ -17,7 +19,8 @@
 static const char *g_index;
 static int g_logs;
 const char *cfg_get(const char *name) { return strcmp(name, "MLB_HD_TEXTURES") ? NULL : g_index; }
-int cfg_bool(const char *name) { (void)name; return 0; }   // no prefetch thread
+static int g_pad;   // MLB_HD_PAD_DIAGRAMS
+int cfg_bool(const char *name) { return !strcmp(name, "MLB_HD_PAD_DIAGRAMS") && g_pad; }   // no prefetch thread
 void rt_log(const char *fmt, ...) {
     if (++g_logs > 12) return;
     va_list a;
@@ -105,6 +108,17 @@ static void close_all(void) {
     for (int i = 0; i < nentries; i++) entries[i].opened = 0;
 }
 
+// The menu lines of the index file, and those marked ":pad" (the diagrams of a PlayStation controller).
+static void count_index(const char *folder, int *menu, int *pad) {
+    char path[1200], line[1400];
+    snprintf(path, sizeof path, "%s/index.txt", folder);
+    FILE *f = fopen(path, "r");
+    *menu = *pad = 0;
+    while (f && fgets(line, sizeof line, f))
+        if (strstr(line, " @") && strchr(line, '#')) ++*menu, *pad += strstr(line, ":pad ") != NULL;
+    if (f) fclose(f);
+}
+
 // Every menu line ("PS5/<bundle>#<member>"): the Switch member's storage must find it, and it must load at the PS5 size.
 static void check_menus(const char *romfs) {
     int lines = 0, found = 0, nloaded = 0;
@@ -151,12 +165,20 @@ static void check_menus(const char *romfs) {
         }
     }
     free(d);
-    printf("MENU: %d index lines, %d found by their Switch storage, %d loaded\n", lines, found, nloaded);
+    int menu, pad;
+    count_index(g_index, &menu, &pad);
+    CHECK(lines == menu - (g_pad ? 0 : pad), "controller diagrams %s: %d menu lines taken of %d (%d diagrams)",
+          g_pad ? "on" : "off", lines, menu, pad);
+    CHECK(pad > 0 || !menu, "no line is marked as a controller diagram");
+    printf("MENU (controller diagrams %s): %d index lines, %d marked as diagrams; %d taken, %d found by their Switch "
+           "storage, %d loaded\n", g_pad ? "on" : "off", menu, pad, lines, found, nloaded);
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) return printf("usage: hdtex_test <index folder> <romfs folder>\n"), 2;
+    if (argc != 3 && !(argc == 4 && !strcmp(argv[3], "pad")))
+        return printf("usage: hdtex_test <index folder> <romfs folder> [pad]\n"), 2;
     g_index = argv[1];
+    g_pad = argc == 4;
     if (!mlb_hd_on()) return printf("no index in %s\n", g_index), 2;
     uint8_t *loaded = calloc((size_t)nentries, 1);
     char dir[1200];

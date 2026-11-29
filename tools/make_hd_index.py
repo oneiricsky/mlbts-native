@@ -20,9 +20,9 @@ checks an existing index against the PS5 files it names (no Switch files needed)
 the end, exit status 1 when there is any. docs/ps5-textures.md says what each message means.
 
 --menus adds the menu pictures that are larger on PS5 (members of the bundles in MENU_BUNDLES). Their lines are
-`<hash> <width> <height> 1 0 =<full>/<bytes> @<offset>:<w>:<h>:<format> <PS5 bundle>#<member>`: the one level of the
-PS5 member starts at <offset> in the bundle. The control diagrams, which show a PlayStation controller on PS5, are left
-out unless --controller-diagrams is given.
+`<hash> <width> <height> 1 0 =<full>/<bytes> @<offset>:<w>:<h>:<format>[:pad] <PS5 bundle>#<member>`: the one level of
+the PS5 member starts at <offset> in the bundle. ":pad" marks a control diagram, which shows a PlayStation controller
+on PS5: the game uses those lines only with MLB_HD_PAD_DIAGRAMS on.
 """
 import argparse, hashlib, re, struct, sys
 from pathlib import Path
@@ -137,7 +137,7 @@ def bundle_members(path, magic):
     return out
 
 
-def menu_entries(ps5_root, nsw, bundles=MENU_BUNDLES, controller_diagrams=False):
+def menu_entries(ps5_root, nsw, bundles=MENU_BUNDLES):
     """(index lines, {"bundle#member": why it was left out}) for the pictures that are larger on PS5."""
     found, unused = {}, {}
     for rel in bundles:
@@ -153,7 +153,7 @@ def menu_entries(ps5_root, nsw, bundles=MENU_BUNDLES, controller_diagrams=False)
                 if name not in ps5:
                     continue
                 pw, ph, plevels, praw, pstored, poff, pcode = ps5[name]
-                if pw * ph <= w * h or (name in CONTROLLER_DIAGRAMS and not controller_diagrams):
+                if pw * ph <= w * h:
                     continue
                 ratio = pw // w if w and pw % w == 0 else 0
                 if ((levels, plevels) != (1, 1) or code != pcode or code not in (13, 22) or not ratio
@@ -179,6 +179,7 @@ def menu_entries(ps5_root, nsw, bundles=MENU_BUNDLES, controller_diagrams=False)
                 unused[f"{rel}#{name}"] = "the same Switch picture has different PS5 pictures"
             continue
         rel, name, at, _ = group[0]
+        at += ":pad" if name in CONTROLLER_DIAGRAMS else ""
         lines.append(f"{hsh:016x} {w} {h} 1 0 ={full:016x}/{raw} {at} PS5/{rel}#{name}")
     return lines, unused
 
@@ -283,7 +284,7 @@ def check_index(index_path, ps5_root=None):
         if len(f) == 6 and re.fullmatch(r"=[0-9a-fA-F]{1,16}/[1-9][0-9]* +.*", f[5]):
             full, f[5] = f[5].split(None, 1)
         if len(f) == 6:
-            m = re.fullmatch(r"@([0-9]+):([0-9]+):([0-9]+):([0-9]+) +(.*)", f[5])
+            m = re.fullmatch(r"@([0-9]+):([0-9]+):([0-9]+):([0-9]+)(?::pad)? +(.*)", f[5])
             if m:
                 at, f[5] = tuple(int(x) for x in m.groups()[:4]), m.group(5)
         try:
@@ -362,8 +363,6 @@ def main():
     ap.add_argument("--no-color", action="store_true", help="the normal maps only")
     ap.add_argument("--all-heads", action="store_true", help="every player folder under CHARACTERS/HEADS")
     ap.add_argument("--menus", action="store_true", help="the menu pictures that are larger on PS5")
-    ap.add_argument("--controller-diagrams", action="store_true",
-                    help="with --menus, also the control diagrams (they show a PlayStation controller)")
     ap.add_argument("tex", nargs="*", help="paths under NSW/ (and PS5/)")
     a = ap.parse_args()
     if a.check:
@@ -386,7 +385,7 @@ def main():
             if (nsw / rel).exists() or not a.all_heads:
                 paths.append(rel)
     entries, report = build_index(Path(a.ps5), nsw, list(dict.fromkeys(paths)), every, a.scale, a.max_dim)
-    menu, left = menu_entries(Path(a.ps5), nsw, controller_diagrams=a.controller_diagrams) if a.menus else ([], {})
+    menu, left = menu_entries(Path(a.ps5), nsw) if a.menus else ([], {})
     entries += menu
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)

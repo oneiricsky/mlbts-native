@@ -17,7 +17,7 @@ ends with a count for each map type and one line for every head it could not use
 `--max-dim` (default 1024) is the largest side of the PS5 image; `--scale` (default 4) how many times the Switch
 size it aims for. The game then picks the index up from the `hdtex` folder of its working directory.
 
-The setting is `MLB_HD_TEXTURES` (`--hd-textures`, or F1 → Graphics → PS5 face textures; applies after a restart).
+The setting is `MLB_HD_TEXTURES` (`--hd-textures`, or F1 → Graphics → PS5 textures; applies after a restart).
 On (`1`, the default) uses the `hdtex` folder; `0` or `off` uses none; a folder name uses that folder's index. The log
 says `hdtex: N PS5 textures indexed` at start and `hdtex: texture ... is PS5/...` for each of the first 512 swaps.
 
@@ -54,7 +54,7 @@ Not covered: the crowd's heads (1,036 textures under `PS5/STADIUMS/COMMON/CROWD/
 
 ## Menu pictures
 
-`--menus` adds 153 pictures. Every `.TEX` under `UI`, `LOADINGSCREENBACKGROUNDS`, `LIVECONTENT`, `OSD` and
+`--menus` adds 166 lines: 153 pictures and the 13 control diagrams below. Every `.TEX` under `UI`, `LOADINGSCREENBACKGROUNDS`, `LIVECONTENT`, `OSD` and
 `CREATEUNIFORM` was compared (2026-11-29): only these are larger on PS5.
 
 | Pictures | Switch | PS5 |
@@ -64,12 +64,14 @@ Not covered: the crowd's heads (1,036 textures under `PS5/STADIUMS/COMMON/CROWD/
 | Two pitch meter bars (the same in two bundles); the PS5 outline is thinner | 8x64, 32x64 | 16x128, 64x128 |
 
 Thirteen control diagrams are also 512x512 on PS5, but show a PlayStation 5 controller where the Switch ones show
-Joy-Cons. They are left out; `--controller-diagrams` takes them too. Player cards and the other menu art are the same
+Joy-Cons. The index lists them marked `:pad`, and the game uses them only with `MLB_HD_PAD_DIAGRAMS=1`
+(`--hd-pad-diagrams`, or F1 → Graphics → PS5 controller diagrams; off by default, applies after a restart, needs PS5
+textures on). Player cards and the other menu art are the same
 size on both consoles. The menu movies (`.BIK`, 11.9 GB against 4.2 GB) are not textures and were not looked at.
 
 A menu picture is one level inside a bundle of many. Each Switch member is its own LZ4 block, at the file offset in
 its 320-byte record (stored bytes at `+0xc4`, offset at `+0x124`, raw bytes at `+0x50`); the PS5 members are raw and
-tiled like the heads. The index line is `<hash> <w> <h> 1 0 =<full>/<bytes> @<offset>:<w>:<h>:<format>
+tiled like the heads. The index line is `<hash> <w> <h> 1 0 =<full>/<bytes> @<offset>:<w>:<h>:<format>[:pad]
 <bundle>#<member>`, always with the whole-storage hash, because many pictures start with the same transparent rows.
 
 ### Checking an index

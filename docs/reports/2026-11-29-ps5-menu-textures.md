@@ -31,3 +31,14 @@ the line gives; `vk_texture.c` also looks at one-level textures (only those whos
 Not seen in game: the baserunning picture and the pitch meter bars, which the AI match never loaded. Compute shaders
 reading these pictures were not checked (they are drawn as interface art). The PS5 files have one level, so a picture
 drawn much smaller than its size could shimmer; not observed in screenshots. Frame time was not measured.
+
+## Same day: the controller diagrams on a setting
+
+The 13 diagrams are now in the index, marked `:pad`, and `hdtex.c` takes those lines only with `HD_PAD_DIAGRAMS`
+(settings row, off by default, menu toggle "PS5 controller diagrams"). `--controller-diagrams` is gone. The menu row
+"PS5 face textures" is now "PS5 textures".
+
+Checked: `tools/test_hd_index.py` 31 tests, 1 skipped; `tools/hdtex_test.c` takes 153 menu lines with the setting off
+and 166 with it on, all found and loaded (both new checks failed before the change); `--check` 7,356 lines, 0 problems.
+Short harness runs with the setting on: the log lists 166 menu lines, a screenshot shows both rows in the Graphics tab,
+no FATAL line. The diagrams themselves have not been seen drawn in game.

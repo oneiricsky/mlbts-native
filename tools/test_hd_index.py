@@ -255,10 +255,12 @@ class MenuTest(unittest.TestCase):
         h = f"{m.fnv64(data):016x}"
         self.assertEqual(lines, [f"{h} 16 16 1 0 ={h}/256 @{off}:64:64:22 PS5/{self.REL}#ball"])
 
-    def test_controller_diagrams_stay_out_unless_asked_for(self):
-        self.put([self.pic("buttonthrowing", 16, 1)], [self.pic("buttonthrowing", 32, 2)])
-        self.assertEqual(self.build()[0], [])
-        self.assertEqual(len(self.build(controller_diagrams=True)[0]), 1)
+    def test_controller_diagrams_are_marked_for_the_setting(self):
+        both = [("buttonthrowing", 1, 2), ("ball", 3, 4)]
+        self.put([self.pic(n, 16, a) for n, a, _ in both], [self.pic(n, 32, b) for n, _, b in both])
+        lines, _ = self.build()
+        marks = {ln.rsplit("#", 1)[1]: ln.split()[6].endswith(":pad") for ln in lines}
+        self.assertEqual(marks, {"buttonthrowing": True, "ball": False})
 
     def test_the_same_picture_in_two_bundles_is_one_line(self):
         for rel in (self.REL, "UI/GAME/TRAIN.TEX"):

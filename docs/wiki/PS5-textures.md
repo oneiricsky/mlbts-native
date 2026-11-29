@@ -19,7 +19,7 @@ A bigger file cannot just replace the Switch one; a converted file with the righ
 | Unusable | 13 heads: 12 have no PS5 file and one is only in the dump |
 | Shared first 16 KiB | told apart by a hash of the whole storage |
 | Identical Switch colour maps | four pairs, told apart by which head file the game opened |
-| Setting | `MLB_HD_TEXTURES` (menu: Graphics, PS5 face textures), on by default |
+| Setting | `MLB_HD_TEXTURES` (menu: Graphics, PS5 textures), on by default |
 
 ## File format
 

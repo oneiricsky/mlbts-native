@@ -11,7 +11,8 @@
 // units along strips four block rows high: 2x4 blocks for 8-byte blocks, 1x4 for 16-byte ones.
 //
 // Menu pictures (--menus) are members of bundles: one level each, tiled the same way, at an offset the index line gives
-// as "@<offset>:<w>:<h>:<format code>" before "<PS5 bundle>#<member>".
+// as "@<offset>:<w>:<h>:<format code>" before "<PS5 bundle>#<member>". ":pad" after the format marks a control diagram
+// that shows a PlayStation controller: used only with MLB_HD_PAD_DIAGRAMS (off by default).
 //
 // MLB_HD_TEXTURES: unset or 1, the "hdtex" folder of the working directory when it has an index.txt; "off" or 0 none;
 // else the folder. index.txt: "root <PS5 app folder>", then
@@ -71,7 +72,7 @@ static void init(void *arg) {
     FILE *f = fopen(path, "r");
     if (!f) return;
     char line[1400];
-    int cap = 0;
+    int cap = 0, pads = cfg_bool("MLB_HD_PAD_DIAGRAMS");
     while (fgets(line, sizeof line, f)) {
         size_t n = strlen(line);
         while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
@@ -93,10 +94,16 @@ static void init(void *arg) {
         unsigned at = 0, pw = 0, ph = 0, code = 0;
         if (line[off] == '@') {
             int more = 0;
-            if (sscanf(line + off, "@%u:%u:%u:%u %n", &at, &pw, &ph, &code, &more) < 4 || !more || !pw || !ph ||
-                pw > 16384 || ph > 16384 || (code != 13 && code != 22) || !strchr(line + off + more, '#'))
+            if (sscanf(line + off, "@%u:%u:%u:%u%n", &at, &pw, &ph, &code, &more) < 4 || !more || !pw || !ph ||
+                pw > 16384 || ph > 16384 || (code != 13 && code != 22))
                 continue;
             off += more;
+            if (!strncmp(line + off, ":pad", 4)) {
+                if (!pads) continue;
+                off += 4;
+            }
+            if (line[off] != ' ' || !strchr(line + off, '#')) continue;
+            while (line[off] == ' ') off++;
         }
         int s = 0;
         while (s < nshapes && (shapes[s].w != w || shapes[s].h != ht || shapes[s].levels != lv)) s++;
