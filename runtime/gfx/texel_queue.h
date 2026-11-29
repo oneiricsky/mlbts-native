@@ -15,6 +15,12 @@
 static inline uint64_t tq_span(uint64_t wb, uint64_t hb, uint64_t nz, uint64_t row, uint64_t img) {
     return wb && hb && nz ? (nz - 1) * img + (hb - 1) * row + wb : 0;
 }
+// Bytes of a width x height x depth region in a format of bw x bh blocks, bpb bytes each (nvn_api_obj.c).
+static inline uint64_t tq_region_span(int width, int height, int depth, int bw, int bh, int bpb, uint64_t row,
+                                      uint64_t img) {
+    uint64_t wb = (uint64_t)(((uint32_t)width + bw - 1) / bw) * bpb, hb = ((uint32_t)height + bh - 1) / bh;
+    return tq_span(wb, hb, depth > 0 ? (uint64_t)depth : 1, row, img);
+}
 static inline int tq_queueable(uint64_t span) { return span && span <= TQ_MAX_BYTES; }
 static inline uint8_t *tq_copy(const uint8_t *src, uint64_t span) {
     uint8_t *p = malloc((size_t)span);

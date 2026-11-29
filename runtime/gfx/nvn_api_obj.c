@@ -18,6 +18,7 @@
 #include "nvn_api.h"
 #include "nvn_hmap.h"
 #include "nvn_tex.h"
+#include "texel_queue.h"
 #include "platform/platform.h"
 
 // ---------- Descriptor pools
@@ -290,22 +291,24 @@ uint64_t nvn_tex_view_offset(const tex_t *t, const view_t *v) {
 NVN_API(nvnTextureGetViewOffset) { ret_x(c, nvn_tex_view_offset(arg_p(c, 0), arg_p(c, 1))); }
 
 // ---------- Texel access: the back end decodes the view's level and layer
-// row / img: 0 means tightly packed
-static void texel_strides(const tex_t *o, const NVNcopyRegion *r, uint64_t *row, uint64_t *img, const char *what) {
+// row / img: 0 means tightly packed. Returns the bytes the region covers in the caller's memory: it ends at the last
+// texel, with no stride gap after it (fastball: the dump and the texel log read img * depth bytes, past the pixels).
+static uint64_t texel_strides(const tex_t *o, const NVNcopyRegion *r, uint64_t *row, uint64_t *img, const char *what) {
     int bw, bh, bpb = nvn_fmt_bpb(o->d.format, &bw, &bh);
     if (!bpb) rt_fatal("nvn: %s: unknown format %#x", what, o->d.format);
     uint64_t wb = (uint64_t)(((uint32_t)r->width + bw - 1) / bw) * bpb, hb = ((uint32_t)r->height + bh - 1) / bh;
     if (!*row) *row = wb;
     if (!*img) *img = *row * hb;
     if (*row < wb || *img < *row * hb) rt_fatal("nvn: %s: stride smaller than the region", what);
+    return tq_region_span(r->width, r->height, r->depth, bw, bh, bpb, *row, *img);
 }
 // fastball diagnosis (black faces): ReadTexels / WriteTexels calls, the first 400 of each kind: texture storage,
 // format and size, region, and the byte sum of the texels moved.
 static void texels_log(const char *what, const tex_t *o, const NVNcopyRegion *r, const uint8_t *p, uint64_t row,
-                       uint64_t img) {
+                       uint64_t bytes) {
     static volatile int32_t n[2];
     if (plat_inc32(&n[what[0] == 'W']) > 400) return;
-    uint64_t bytes = img * (uint64_t)(r->depth > 0 ? r->depth : 1), sum = 0, nz = 0;
+    uint64_t sum = 0, nz = 0;
     if (bytes > (16u << 20)) bytes = 16u << 20;
     for (uint64_t i = 0; p && i < bytes; i++) sum += p[i], nz += p[i] != 0;
     rt_log("texels: %s storage %#llx fmt %#x %ux%u target %d, region %d,%d,%d %dx%dx%d row %llu: sum %llu nonzero %llu of %llu",
@@ -319,10 +322,10 @@ static void read_texels(Cpu *c, int strided) {
     const tex_t *o = arg_p(c, 0);
     const NVNcopyRegion *r = arg_p(c, 2);
     uint64_t row = strided ? arg_x(c, 4) : 0, img = strided ? arg_x(c, 5) : 0;
-    texel_strides(o, r, &row, &img, "ReadTexels");
+    uint64_t span = texel_strides(o, r, &row, &img, "ReadTexels");
     NVN_BLOCKING();
     gfx_backend()->read_texels(o, arg_p(c, 1), r, arg_p(c, 3), row, img);
-    texels_log("ReadTexels", o, r, arg_p(c, 3), row, img);
+    texels_log("ReadTexels", o, r, arg_p(c, 3), row, span);
 }
 // void nvnTextureWriteTexels[Strided](const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r, const void
 // *src[, ptrdiff_t row, ptrdiff_t img])
@@ -331,13 +334,12 @@ static void write_texels(Cpu *c, int strided) {
     const view_t *v = arg_p(c, 1);
     const NVNcopyRegion *r = arg_p(c, 2);
     uint64_t row = strided ? arg_x(c, 4) : 0, img = strided ? arg_x(c, 5) : 0;
-    texel_strides(o, r, &row, &img, "WriteTexels");
+    uint64_t span = texel_strides(o, r, &row, &img, "WriteTexels");
     if (v && v->set_format && v->format != o->d.format) rt_fatal("nvn: WriteTexels: format-reinterpreting view not supported");
     NVN_BLOCKING();
-    texels_log("WriteTexels", o, r, arg_p(c, 3), row, img);
+    texels_log("WriteTexels", o, r, arg_p(c, 3), row, span);
     // fastball dev harness: texture dump and the field_texture marker (empty macro in release builds)
-    harness_texture_write((unsigned)o->d.format, (unsigned)o->d.width, (unsigned)o->d.height, arg_p(c, 3),
-                          img * (uint64_t)(r->depth > 0 ? r->depth : 1));
+    harness_texture_write((unsigned)o->d.format, (unsigned)o->d.width, (unsigned)o->d.height, arg_p(c, 3), span);
     gfx_backend()->write_texels(o, v, r, arg_p(c, 3), row, img);
 }
 NVN_API(nvnTextureReadTexels) { read_texels(c, 0); }
