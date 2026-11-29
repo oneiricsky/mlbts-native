@@ -6,6 +6,10 @@ the projects TotK Recomp itself took the code from (LAS Recomp, MacNativeGames, 
 rows are in TotK Recomp's own `THIRD_PARTY_NOTICES.md` at the commit below, and the licence text is in
 `runtime/core/LICENSE.totk-recomp`.
 
+A copy of each licence text is in [`licenses/`](licenses/README.md), written by `tools/sync_licenses.py`. The Ryujinx
+audio algorithms' licence, which `runtime/core/audio_effects.c` and `audio_reverb.c` name as
+`third_party/licenses/Ryujinx-Audio.txt`, is at `runtime/third_party/licenses/Ryujinx-Audio.txt`.
+
 | Component | Source and commit | License | Used in |
 |---|---|---|---|
 | TotK Recomp code generator: lifter, NEON/FP lowering, jump tables, flag and register caching, layout, NSO reader, patch tables | https://github.com/valentderah/totk-pc-recomp @ `ae30a61b7bee4a3db959a234e7459e95939ac596`, Copyright (c) 2026 Valiantsin Dzerakh (and the upstreams named in each file header) | MIT | `recomp/*.py`, `tools/hostmem.py` |

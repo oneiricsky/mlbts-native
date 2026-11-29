@@ -43,7 +43,10 @@ lists the changes.
 | Background pipeline builds | Shader pipelines (the compiled graphics programs) build on background workers and at boot, so drawing does not stop to wait for a compile. | Built-In | Nothing |
 | Skip boot intro | Skips the two boot movies, so the loading screen goes straight to the title. | `MLB_SKIP_INTRO`, or F1 → Game → Skip intro logos | Nothing |
 | Dev options | The game's hidden dev options work, so `AIvAI` with `GameOnly` boots straight into an AI-vs-AI game. | Option table and hashes: [docs/dev-config.md](docs/dev-config.md) | Nothing |
-| PS5 face textures | Replaces each player's face colour map and normal map (the texture that carries surface detail for lighting) with the PS5 ones: 2,409 heads' colour maps and 2,411 heads' normal maps. | Build an index with `tools/make_hd_index.py --all-heads`; F1 → Graphics → PS5 textures, or `MLB_HD_TEXTURES=0` to turn them off | A PS5 dump |
+| PS5 textures | Replaces each player's face colour map and normal map (the texture that carries surface detail for lighting) with the PS5 ones: 2,409 heads' colour maps and 2,411 heads' normal maps. | Build an index with `tools/make_hd_index.py --all-heads --menus`; F1 → Graphics → PS5 textures, or `MLB_HD_TEXTURES=0` to turn them off; details: [docs/ps5-textures.md](docs/ps5-textures.md) | A PS5 dump |
+| PS5 menu pictures | Uses the 153 menu pictures that are larger on PS5: the loading-screen baseball (192x192 over 48x48), the auto baserunning diagram and two pitch meter bars. The other menu art compared is the same size on both consoles. | Part of PS5 textures; the index needs `--menus` | A PS5 dump |
+| PS5 controller diagrams | Also uses the 13 larger PS5 control diagrams, which show a PlayStation controller. Not yet seen drawn in game. | F1 → Graphics → PS5 controller diagrams, or `MLB_HD_PAD_DIAGRAMS=1` (off by default) | PS5 textures on |
+| Keep the graphics card clocked up | Gives the card a light extra load while the game draws, so it does not drop its clock between frames. In one scripted match per setting on an RX 6700 XT: 123 to 140 fps, 748 to 1883 MHz, 55 to 88 W. | F1 → Advanced, or `MLB_KEEP_CLOCKS=1` (off by default, applies at once); report: [docs/reports/2026-11-29-keep-clocks.md](docs/reports/2026-11-29-keep-clocks.md) | Nothing |
 | Run summary | Turns one run's log into a JSON summary of frame rate, slow frames and PS5 texture loads. | `python -I tools/perf_summary.py <log>` | A run log |
 | Shorter match-start freeze | Skips the empty-space pixels in the match-start field pass, cutting that step from about 0.7 s to about 0.2 s with the same finished picture on the two stadiums tested. | `MLB_MSDF_SKIP` (on by default); settings menu, Shorter freeze at match start; game 1.0.20 only so far; report: [docs/reports/2026-11-23-msdf-skip.md](docs/reports/2026-11-23-msdf-skip.md) | Nothing |
 | Sharper base windows | Draws the small views of the runners at the bases at 512x512 over 256x256 backgrounds, up from 128x128 and 64x64. Frame time has not been measured. | `MLB_BASE_WINDOW_RES` (on by default); F1 → Graphics → Sharper base windows; game 1.0.20 only; details: [docs/base-window-res.md](docs/base-window-res.md) | Code generated with the patch file |
@@ -57,11 +60,14 @@ lists the changes.
 
 </details>
 
-In short runs on an RX 6700 XT the game held about 59 fps with PS5 textures on and off. One played match with them
-on ran at a median of about 44 fps, with no run to compare it with, and stadiums turned black now and then in it; the
-cause of neither is known. The textures are read from your dump and are not part of any release. Details and numbers
-are in [docs/ps5-textures.md](docs/ps5-textures.md) and the
-[2026-11-27 report](docs/reports/2026-11-27-ps5-all-face-textures.md).
+## Frame rate on this PC
+
+Two causes of low frame rates on an RX 6700 XT have been found. The development harness stalled matches started from
+the menus; after its fix, scripted menu matches ran at 120 and 140 fps
+([report](docs/reports/2026-11-28-harness-watcher-stall.md)). The card also drops its clock while it waits between
+frames: one played Road to the Show at-bat showed 42 fps with the card near 515 MHz. The option above raises the clock;
+its gain in that scene has not been measured. One played match with PS5 textures on had stadiums turn black now and
+then, and the cause is not known. The textures are read from your dump and are not part of any release.
 
 ## Research and the wiki
 
@@ -70,6 +76,12 @@ The fork's wiki publishes the function map, the function roles, the per-class fi
 pages from `work/map/`, so they can be rebuilt from the generated C at any time.
 [docs/map/README.md](docs/map/README.md) explains the code map behind them.
 
+
+## Licences
+
+This repository's own code is under [LICENSE](LICENSE). Third-party code keeps its own licence: sources, versions and
+files are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [`licenses/`](licenses/README.md) holds a
+copy of each licence text. No game content is distributed.
 
 <details>
 <summary>Original README (upstream)</summary>
