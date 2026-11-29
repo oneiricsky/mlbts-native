@@ -428,3 +428,15 @@ running game without a restart).
 | `f_70007c1188` -> `f_70017bc698` -> `f_70017b8f40` | the play-by-play engine for a simulated game, 45.9 % of main-thread samples | C live, I name | profile |
 | `f_7001875aa0` (FindBestPitcher), also through `f_7001877910` | the bullpen search, called from `f_70017b8f40` at `0x17b9464` and `0x17b9448`: 37.1 % of main-thread samples while simming. Whether consecutive calls repeat the same inputs is not checked | C live | profile |
 | `f_7001b42280` | sound file-stream thread: checks its queue, then `SleepThread(100 us)`; the port spun every sleep up to 1 ms, so this thread took 93-99 % of a host core, menus included; fixed by `runtime/core/guest_sleep.h` (a back-to-back poll waits on the OS timer), `docs/sound-thread-spin.md` | C | disassembly; profile; A/B runs |
+
+## Base windows
+
+The small views of the runners at the bases, 2026-11-29, 1.0.20.
+
+| Address | What | Tag | Evidence |
+|---|---|---|---|
+| `f_7001a4daac` | makes the windows' five images: `ModelPIP_BG`, `FirstBasePIP_BG`, `SecondBasePIP_BG`, `ThirdBasePIP_BG` (64x64, 5 mips) and `BasePIP_FG` (128x128, 6 mips), each with a draw function at texture `+0x10`; sizes patched by `base_window_res` | C | disassembly, strings |
+| `f_7001a4f9cc` | the painter of a base's window: renders the players through a camera into `BasePIP_FG` and draws it over the background | C code, I roles | disassembly |
+| `f_70012cbb90` | gives the four background textures to the renderer's four window view objects (renderer `+0x1018a8`) with the depth buffer at `+0x658`; zeros clear them (`f_7001a4c4fc`) | C code, I roles | disassembly |
+| `f_700058d784(kind, name, w, h, mips, format, flags, ...)` | creates a named texture | C code, I argument names | disassembly; `ZBuffer512` is 0x200 x 0x200 |
+| renderer `+0x658`, `+0x660` | depth buffers `ZBufferpip` (512x256, made at `main+0x12ce484`) and `ZBuffer512` (made at `main+0x12ceebc`) | C | disassembly |

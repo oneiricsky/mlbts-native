@@ -161,3 +161,24 @@ site trainer_speed  main  d4f4a8  97e0ed4e  94f794de
 #       w9 = (w9 ^ 1) & 1; w10 = w10 * w9; cbz w10, 0x31180   (the branch is encoded relative to the site)
 set  msdf_skip  MLB_MSDF_SKIP  1
 site msdf_skip  main  311a0  3707ff09  1b16650a  0b0a054a  f940028b  8b2ac96b  2940356c  b940096a  1200798c  120079ad  1200794a  52091d8c  52091dad  52091d4a  2a0d018c  2a0c014a  52000129  12000129  1b097d4a  34ffff0a
+
+# Set base_window_res: sharper base windows (the small views of the runners at the bases).
+#
+# f_7001a4daac makes the windows' images at match start with their sizes as constants: the four backgrounds
+# ModelPIP_BG, FirstBasePIP_BG, SecondBasePIP_BG and ThirdBasePIP_BG at 64x64, and BasePIP_FG, into which the painter
+# (f_7001a4f9cc) renders the players live, at 128x128. The scene's render scale does not reach them. Each site is one
+# of the ten `mov w2, #side` (width) / `mov w3, #side` (height) words: the backgrounds become 256x256 and the player
+# image 512x512. Their depth buffers (main+0x12ce484, +0x12ceebc) already hold those sizes.
+# 1.0.15 has no such set: its addresses are not mapped.
+#   mov w2/w3, #0x40 -> #0x100 ; mov w2/w3, #0x80 -> #0x200
+set  base_window_res  MLB_BASE_WINDOW_RES  1
+site base_window_res  main  1a4dae8  52800802  52802002
+site base_window_res  main  1a4daec  52800803  52802003
+site base_window_res  main  1a4db14  52800802  52802002
+site base_window_res  main  1a4db1c  52800803  52802003
+site base_window_res  main  1a4db54  52800802  52802002
+site base_window_res  main  1a4db5c  52800803  52802003
+site base_window_res  main  1a4db94  52800802  52802002
+site base_window_res  main  1a4db9c  52800803  52802003
+site base_window_res  main  1a4dc34  52801002  52804002
+site base_window_res  main  1a4dc3c  52801003  52804003

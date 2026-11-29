@@ -42,6 +42,7 @@ static const CfgMeta metas[] = {
     {"WALKUP_LIGHT", "1", "0|1", RESTART},   // tools/data/patches-*.txt: no lighting freeze before each pitch
     {"MSDF_SKIP", "1", "0|1", RESTART},   // tools/data/patches-*.txt: the match-start distance-field clean-up skips infinite pixels
     {"WALKUP_LEADERS", "1", "0|1", RESTART},   // tools/data/patches-*.txt: league leaders built once per inning change
+    {"BASE_WINDOW_RES", "1", "0|1", RESTART},   // tools/data/patches-*.txt: the base windows' images 4x larger per side
     {"FP_FIXUP", "1", "0|1", RESTART},   // simd_fp.h: a NaN result of a scalar FP op is chosen in integer registers, not by the vector NaN pass
     {"PAD_MAP", "auto", "auto|label|position", LIVE},   // hid.c: face buttons by label in menus, by place in play
     {"RUMBLE", "1", "0|1", LIVE},   // hid.c: vibration on the controllers

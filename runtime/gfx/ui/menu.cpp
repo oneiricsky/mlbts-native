@@ -325,7 +325,7 @@ static bool g_modal;            // a confirmation is open: B and Esc close it, n
 static const char *const kMenuKeys[] = {
     "RENDER_SCALE", "UPSCALER", "SHARPNESS", "DLSS", "DLSS_PRESET", "FSR", "FSR_VERSION", "FSR_SHARPNESS", "AA", "AA_STRENGTH", "ANISO", "COLOR_PRESET", "COLOR_BRIGHTNESS", "COLOR_CONTRAST", "COLOR_SATURATION",
     "COLOR_GAMMA", "FULLSCREEN", "WINDOW_SIZE", "VK_PRESENT", "FPS_LIMIT", "ASPECT", "GPU_INDEX", "PERF_OVERLAY", "FRAME_QUEUE",
-    "ASSUME_FOCUS", "KEEP_TUTORIALS", "RTTS_AUTOSAVE", "HIDE_OFFLINE_BANNER", "NO_NETWORK_ERROR", "WALKUP_LIGHT", "WALKUP_LEADERS", "MSDF_SKIP", "HD_TEXTURES", "HD_PAD_DIAGRAMS", "VOLUME", "PAD_MAP", "PROMPTS", "RUMBLE", "RUMBLE_STRENGTH", "STICK_DEADZONE", "LSTICK_DEADZONE",
+    "ASSUME_FOCUS", "KEEP_TUTORIALS", "RTTS_AUTOSAVE", "HIDE_OFFLINE_BANNER", "NO_NETWORK_ERROR", "WALKUP_LIGHT", "WALKUP_LEADERS", "MSDF_SKIP", "BASE_WINDOW_RES", "HD_TEXTURES", "HD_PAD_DIAGRAMS", "VOLUME", "PAD_MAP", "PROMPTS", "RUMBLE", "RUMBLE_STRENGTH", "STICK_DEADZONE", "LSTICK_DEADZONE",
     "RSTICK_DEADZONE", "ASYNC_PREEMPT", "REPLAY_ASYNC", "FRAME_BOUND", "WRITE_TEXELS_QUEUE", "PIPE_WAIT", "PIPE_SKIP", "LIB_PREBUILD",
     "LIB_PREBUILD_THREADS", "PIPE_PREBUILD", "PREWARM_XLATE", "GPL", "ASTC", "MEMORY", "TEX_ALIAS",
     "TEX_VRAM_PRESSURE", "ASTC_BC", "LOD_GUARD", "FIX_C0", "FIX_ZERO", "BIND_SKIP", "SHADER_MEMO", "PIPE_MEMO",
@@ -430,6 +430,9 @@ static const char *upscaler_note(void) {
     return "not used at this resolution";
 }
 
+// The game's code patches (tools/data/patches-<version>.txt, runtime/core/patches.c): -1 when this build has no such set
+extern "C" int rt_patch_set(const char *name);
+
 static void tab_graphics(float scale) {
     opt_begin("##graphics", scale);
     opt_group("Resolution");
@@ -445,6 +448,12 @@ static void tab_graphics(float scale) {
                     "Costs GPU time and video memory: 150 % draws about four times the pixels of the game's size. "
                     "200 % runs the game out of its own graphics memory and crashes, so it is not offered.",
                     -1);
+    opt_unavailable(rt_patch_set("base_window_res") < 0 ? "Not in this build: it was made without the game's code patches"
+                                                        : nullptr);
+    opt_toggle("BASE_WINDOW_RES", "Sharper base windows",
+               "The small views of the runners at the bases are drawn by the game at 128 x 128 over a 64 x 64 "
+               "background, whatever the internal resolution. On (the default), they are drawn at 512 x 512 over "
+               "256 x 256. Costs a little GPU time while a window is shown. Applies after a restart.");
     static const char *const up[] = {"FSR 1", "Bilinear"};
     opt_unavailable(replaced);
     opt_choice("UPSCALER", "Upscaling", up, 2,
@@ -688,9 +697,6 @@ static void row_play_time(void) {
              (unsigned long long)(session / 3600), (unsigned)(session / 60 % 60));
     opt_button("##play_time", "Play time", desc, value);
 }
-
-// The game's code patches (tools/data/patches-<version>.txt, runtime/core/patches.c): -1 when this build has no such set
-extern "C" int rt_patch_set(const char *name);
 
 static void tab_game(float scale) {
     const char *no_patches = "Not in this build: it was made without the game's code patches";
