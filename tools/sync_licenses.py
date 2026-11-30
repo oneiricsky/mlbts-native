@@ -52,8 +52,8 @@ def text_of(source):
 def index():
     rows = "".join(f"| [{name}]({name}) | {what} |\n" for name, _, what in ENTRIES)
     return ("# Licence texts\n\n"
-            "Written by `python -I tools/sync_licenses.py`; do not edit by hand.\n\n"
-            "| File | Covers |\n| --- | --- |\n" + rows).encode()
+            "| File | Covers |\n| --- | --- |\n" + rows +
+            "\n---\n\n_Written by `tools/sync_licenses.py`; do not edit by hand._\n").encode()
 
 
 def outputs():

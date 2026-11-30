@@ -1,7 +1,5 @@
 # Licence texts
 
-Written by `python -I tools/sync_licenses.py`; do not edit by hand.
-
 | File | Covers |
 | --- | --- |
 | [fastball-LICENSE.txt](fastball-LICENSE.txt) | this repository's own code (upstream Fastball) |
@@ -18,3 +16,7 @@ Written by `python -I tools/sync_licenses.py`; do not edit by hand.
 | [SDL3-LICENSE.txt](SDL3-LICENSE.txt) | SDL 3 (zlib), fetched, `SDL3.dll` sits next to the game |
 | [vma-LICENSE.txt](vma-LICENSE.txt) | Vulkan Memory Allocator, fetched |
 | [Vulkan-Headers-NOTICE.txt](Vulkan-Headers-NOTICE.txt) | Vulkan-Headers (Apache-2.0 OR MIT), fetched; the Apache-2.0 text is in `roboto-LICENSE.txt` |
+
+---
+
+_Written by `tools/sync_licenses.py`; do not edit by hand._
